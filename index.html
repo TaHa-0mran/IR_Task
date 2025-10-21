@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>IR Lab – Boolean Retrieval & Inverted Index</title>
+        <style>
+            
+            body {
+                font-family: "Segoe UI", "Cairo", sans-serif;
+                background: linear-gradient(180deg, #e3f2fd, #f8f9fa);
+                color: #222;
+                margin: 0;
+                padding: 30px;
+            }
+            h1 {
+                color: #0078d7;
+                text-align: center;
+                margin-bottom: 5px;
+                font-size: 28px;
+            }
+            h2 {
+                text-align: center;
+                color: #555;
+                margin-top: 0;
+            }
+            .card {
+                background: white;
+                border-radius: 16px;
+                box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+                padding: 25px;
+                margin: 25px auto;
+                max-width: 900px;
+                transition: transform 0.3s, box-shadow 0.3s;
+            }
+            .card:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+            }
+            input, textarea {
+                width: 100%;
+                margin: 8px 0 15px;
+                padding: 12px;
+                border: 1px solid #ccc;
+                border-radius: 10px;
+                font-size: 15px;
+                box-sizing: border-box;
+                transition: 0.2s;
+            }
+            input:focus, textarea:focus {
+                border-color: #0078d7;
+                outline: none;
+                box-shadow: 0 0 5px rgba(0, 120, 215, 0.3);
+            }
+            button {
+                background: linear-gradient(90deg, #0078d7, #0096c7);
+                color: white;
+                border: none;
+                border-radius: 10px;
+                padding: 12px 24px;
+                font-size: 16px;
+                cursor: pointer;
+                transition: 0.3s;
+            }
+            button:hover {
+                background: linear-gradient(90deg, #005fa3, #0078d7);
+                transform: scale(1.04);
+            }
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                margin-top: 15px;
+                border-radius: 8px;
+                overflow: hidden;
+            }
+            th, td {
+                border: 1px solid #ddd;
+                padding: 10px;
+                text-align: center;
+            }
+            th {
+                background-color: #0078d7;
+                color: white;
+                font-weight: 600;
+            }
+            tr:nth-child(even) {
+                background-color: #f8f9fa;  
+            }
+            .results {
+                background: #f0f8ff;
+                padding: 14px;
+                border-radius: 10px;
+                font-family: monospace;
+                white-space: pre-wrap;
+                border: 1px solid #cce0f5;
+                line-height: 1.6;
+            }
+            .small {
+                font-size: 14px;
+                color: #444;
+            }
+            .btns {
+                display: flex;
+                gap: 10px;
+                margin-top: 10px;
+            }
+            .keyword {
+                font-weight: bold;
+                padding: 2px 4px;
+                border-radius: 4px;
+            }
+            .and { 
+                color: #0078d7; 
+            }
+            .or { 
+                color: #008000; 
+            }
+            .not { 
+                color: #d32f2f; 
+            }
+        </style>
+    </head>
+    <body>
+        <h1>IR Lab Exercises</h1>
+        <h2>Boolean Retrieval Model + Inverted Index</h2>
+
+        <div class="card">
+            <label class="small">Number of Documents:</label>
+            <input type="number" id="numDocs" min="1" placeholder="Example: 3">
+            <div id="docsContainer"></div>
+            <button onclick="buildModels()">Build Boolean Model + Inverted Index</button>
+        </div>
+
+        <div id="querySection" class="card" style="display: none;">
+            <h3>Run Boolean Query</h3>
+            <input id="queryInput" placeholder="Example: term1 AND term2">
+            <div class="btns">
+            <button onclick="runQuery()">Run Query</button>
+            <button onclick="clearOutput()">Clear Results</button>
+            </div>
+
+            <h3>Query Result:</h3>
+            <div id="output" class="results"></div>
+        </div>
+
+        <div id="matrixSection" class="card" style="display: none;">
+            <h3>Term–Document Matrix</h3>
+            <div id="matrixTable"></div>
+            <h3>Inverted Index</h3>
+            <div id="invertedIndex" class="results"></div>
+        </div>
+
+        <script>
+            let docs = {};
+            let matrix = {};
+            let index = {};
+
+            function scrollToSection(id) {
+                setTimeout(() => {
+                    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 200); 
+            }
+
+            function tokenize(text) {
+                if (!text) return [];
+                return text.toLowerCase().match(/\b\w+\b/g) || [];
+            }
+
+            document.getElementById("numDocs").addEventListener("change", (e) => {
+                const n = parseInt(e.target.value);
+                const container = document.getElementById("docsContainer");
+                container.innerHTML = "";
+                for (let i = 1; i <= n; i++) {
+                    container.innerHTML += `
+                    <label>Document ${i}:</label>
+                    <textarea id="doc${i}" placeholder="Enter text for Document ${i}..."></textarea>
+                    `;
+                }
+                clearAllResults();
+            });
+
+            function clearAllResults() {
+                document.getElementById("matrixSection").style.display = "none";
+                document.getElementById("querySection").style.display = "none";
+                document.getElementById("matrixTable").innerHTML = "";
+                document.getElementById("invertedIndex").textContent = "";
+                document.getElementById("output").textContent = "";
+            }
+
+            function buildModels() {
+                const n = parseInt(document.getElementById("numDocs").value);
+                docs = {};
+                for (let i = 1; i <= n; i++) {
+                    const textarea = document.getElementById(`doc${i}`);
+                    const text = textarea.value.trim();
+                    if (text) {
+                        docs["D" + i] = text;
+                        textarea.addEventListener("input", clearAllResults);
+                    }
+                }
+                if (Object.keys(docs).length === 0) {
+                    alert("Please enter the document texts first!");
+                    return;
+                }
+                matrix = buildIncidenceMatrix(docs);
+                index = buildInvertedIndex(docs);
+                displayMatrix(matrix);
+                displayInvertedIndex(index);
+                document.getElementById("matrixSection").style.display = "block";
+                document.getElementById("querySection").style.display = "block";
+                clearOutput();
+                document.getElementById("output").textContent =
+                    "Models built successfully — now you can run queries.";
+                scrollToSection("matrixSection");
+            }
+
+            function buildIncidenceMatrix(docs) {
+                const termSet = new Set();
+                Object.values(docs).forEach(text => tokenize(text).forEach(t => termSet.add(t)));
+                const matrix = {};
+                const allDocs = Object.keys(docs);
+                termSet.forEach(term => {
+                    matrix[term] = {};
+                    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                    const re = new RegExp(`\\b${escaped}\\b`, "i");
+                    allDocs.forEach(docId => {
+                    const text = docs[docId] || "";
+                    matrix[term][docId] = re.test(text) ? 1 : 0;
+                    });
+                });
+                return matrix;
+            }
+
+            function buildInvertedIndex(docs) {
+                const index = {};
+                Object.entries(docs).forEach(([docId, text]) => {
+                    tokenize(text).forEach(term => {
+                    if (!index[term]) index[term] = new Set();
+                    index[term].add(docId);
+                    });
+                });
+                return index;
+            }
+
+            function displayMatrix(matrix) {
+                const docsList = Object.keys(docs);
+                let html = `<table><tr><th>Term</th>${docsList.map(d => `<th>${d}</th>`).join("")}</tr>`;
+                const terms = Object.keys(matrix).sort();
+                terms.forEach(term => {
+                    const values = matrix[term];
+                    html += `<tr><td><b>${term}</b></td>${docsList.map(d => `<td>${values[d] || 0}</td>`).join("")}</tr>`;
+                });
+                html += "</table>";
+                document.getElementById("matrixTable").innerHTML = html;
+            }
+
+            function displayInvertedIndex(index) {
+                let output = "";
+                const terms = Object.keys(index).sort();
+                terms.forEach(term => {
+                    output += `${term} → ${[...index[term]].join(", ")}\n`;
+                });
+                document.getElementById("invertedIndex").textContent = output;
+            }
+
+            function highlightQuery(q) {
+                return q
+                    .replace(/\bAND\b/gi, '<span class="keyword and">AND</span>')
+                    .replace(/\bOR\b/gi, '<span class="keyword or">OR</span>')
+                    .replace(/\bNOT\b/gi, '<span class="keyword not">NOT</span>');
+            }
+
+            function runQuery() {
+                const raw = document.getElementById("queryInput").value.trim();
+                if (!raw) return;
+                const query = raw.toLowerCase();
+                const result = booleanQuery(query, matrix, docs);
+                const tokens = query.split(/\s+/);
+                let step = "";
+                tokens.forEach(t => {
+                    if (matrix[t]) step += `${t}: ${Object.values(matrix[t]).join(" ")}\n`;
+                });
+                const resText = result.length ? result.join(", ") : "No matching documents.";
+                const show =
+                    `<strong>Run Boolean Query:</strong><br>${highlightQuery(raw)}<br><br>
+                    <pre>${step.trim()}</pre>
+                    <b>= ${Object.keys(docs).map(d => result.includes(d) ? 1 : 0).join(" ")}</b><br><br>
+                    <b>Results:</b> ${resText}`;
+                document.getElementById("output").innerHTML = show;
+                scrollToSection("querySection");
+            }
+
+            function clearOutput() {
+                document.getElementById("output").textContent = ""; 
+            }
+
+            function booleanQuery(query, matrix, docs) {
+                const tokens = query.match(/\(|\)|\bAND\b|\bOR\b|\bNOT\b|\b\w+\b/gi) || [];
+                const norm = tokens.map(t => {
+                    if (/^AND$/i.test(t)) return "and";
+                    if (/^OR$/i.test(t)) return "or";
+                    if (/^NOT$/i.test(t)) return "not";
+                    return t.toLowerCase();
+                });
+                let pos = 0;
+                const allDocs = Object.keys(docs);
+                function evalExpression() {
+                    let acc = null, pendingOp = null;
+                    while (pos < norm.length) {
+                    const tok = norm[pos++];
+                    if (tok === "(") { const val = evalExpression(); acc = combine(acc, val, pendingOp); pendingOp = null; continue; }
+                    if (tok === ")") break;
+                    if (tok === "and" || tok === "or") { pendingOp = tok; continue; }
+                    if (tok === "not") {
+                        const nextTok = norm[pos++];
+                        let val = nextTok === "(" ? negate(evalExpression()) : negate(termVector(nextTok, allDocs, matrix));
+                        acc = combine(acc, val, pendingOp); pendingOp = null; continue;
+                    }
+                    const termVal = termVector(tok, allDocs, matrix);
+                    acc = combine(acc, termVal, pendingOp);
+                    pendingOp = null;
+                    }
+                    return acc || Object.fromEntries(allDocs.map(d => [d, 0]));
+                }
+                function termVector(term, allDocs, matrix) {
+                    return matrix[term] ? { ...matrix[term] } : Object.fromEntries(allDocs.map(d => [d, 0]));
+                }
+                function negate(vec) {
+                    return Object.fromEntries(Object.entries(vec).map(([d, v]) => [d, v ? 0 : 1]));
+                }
+                function combine(acc, vec, op) {
+                    if (acc === null) return { ...vec };
+                    if (op === "and") return Object.fromEntries(Object.keys(acc).map(d => [d, acc[d] & vec[d]]));
+                    if (op === "or") return Object.fromEntries(Object.keys(acc).map(d => [d, acc[d] | vec[d]]));
+                    return acc;
+                }
+                const finalVec = evalExpression();
+                return Object.entries(finalVec).filter(([d, v]) => v === 1).map(([d]) => d);
+            }
+        </script>
+    </body>
+</html>
